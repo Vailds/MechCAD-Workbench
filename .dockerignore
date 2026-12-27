@@ -1,0 +1,7 @@
+**
+!requirements.txt
+!server.py
+!local_ai.py
+!static/
+!static/**
+!Dockerfile

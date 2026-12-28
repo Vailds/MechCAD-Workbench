@@ -3,7 +3,7 @@ import json,subprocess,threading,re
 from pathlib import Path
 
 ROOT=Path(__file__).resolve().parent
-NODE=ROOT.parents[1]/'work/llm/node_modules/node-win-x64/bin/node.exe'
+NODE=ROOT.parent.parent/'work/llm/node_modules/node-win-x64/bin/node.exe'
 lock=threading.Lock()
 proc=None
 

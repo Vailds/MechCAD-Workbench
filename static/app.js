@@ -336,11 +336,13 @@ async function generate(refine=false){
  const reply=chatLine(name+' 正在编写 CadQuery 脚本…')
  const request={prompt,edit:Boolean(draft)||edit,code:draft||(edit?original:'')}
  if(path==='ai')Object.assign(request,provider)
+ if(path==='flash'&&!$('accessCode').hidden)request.accessCode=$('accessCode').value
  try{
    let generated,data
    let tokensIn=0,tokensOut=0,calls=0
    for(let attempt=1;attempt<=2;attempt++){
      generated=await post(path,request)
+     if(path==='flash')$('quotaInfo').textContent='今日剩余 '+generated.remaining+' 次 · 北京时间零点重置'
      if(generated.usage){
        tokensIn+=generated.usage.input
        tokensOut+=generated.usage.output
@@ -355,7 +357,7 @@ async function generate(refine=false){
        if(!data?.count)throw Error('没有生成有效实体。')
        break
      }catch(e){
-       if(e.offline||attempt===2||(path==='ai'&&!provider.repair))throw e
+       if(path==='flash'||e.offline||attempt===2||(path==='ai'&&!provider.repair))throw e
        chatLine('构建错误 · '+e.message)
        request.failed=generated.code
        request.error=e.message
@@ -372,7 +374,7 @@ async function generate(refine=false){
    if(!$('prompt').value)$('prompt').value=prompt
  }finally{
    if(reply.dataset.usage)chatLine(reply.dataset.usage)
-   $('provider').disabled=false
+   $('provider').disabled=path==='flash'
    $('send').disabled=false
    $('chat').scrollTop=$('chat').scrollHeight
  }
@@ -388,7 +390,18 @@ $('prompt').onkeydown=e=>{
 icons();blankView()
 fetch('/workspace-config').then(r=>r.ok?r.json():{}).then(config=>{
  trusted=Boolean(config.trustedPython)
- if(config.publicPreview||!config.aiAvailable||trusted)$('openChat').hidden=true
+ if(config.cloudFlash&&config.aiAvailable){
+   provider={path:'flash',model:'DeepSeek Flash'}
+   $('provider').textContent=provider.model
+   $('provider').title='网站提供的模型'
+   $('provider').onclick=null
+   $('provider').disabled=true
+   $('accessCode').hidden=!config.needsCode
+   $('quotaInfo').hidden=false
+   $('quotaInfo').textContent=(config.needsCode?'每个邀请码':'每个公网 IP')+'每天 '+config.dailyLimit+' 次 · 北京时间零点重置'
+   $('welcome').querySelector('p').textContent='描述和勾选修改的脚本将发送给 DeepSeek。每次生成占用 1 次额度，预览后可自行决定是否应用。'
+ }
+ $('openChat').hidden=trusted||!config.aiAvailable||(config.publicPreview&&!config.cloudFlash)
  if(trusted){
    $('runtime').textContent='CadQuery · 本机完整 Python'
    $('auto').checked=false

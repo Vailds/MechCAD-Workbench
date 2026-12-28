@@ -11,13 +11,55 @@ ROOT=Path(__file__).resolve().parent/'static'
 PORT=int(os.getenv('MECH_PORT') or os.getenv('PORT') or '8896')
 HOST=f'127.0.0.1:{PORT}'
 CLOUD=os.getenv('MECH_CLOUD')=='1'
-if not CLOUD:
-    from local_ai import local_ai, generation_messages, extract_script
+from local_ai import local_ai, generation_messages, extract_script
+from datetime import datetime, timedelta, timezone
+from ipaddress import ip_address, ip_network
 PUBLIC_HOST=(os.getenv('MECH_PUBLIC_HOST') or os.getenv('RAILWAY_PUBLIC_DOMAIN') or
              os.getenv('RENDER_EXTERNAL_HOSTNAME') or '').strip().lower()
 TRUSTED_PYTHON=not (PUBLIC_HOST or CLOUD) and '--trusted-python' in sys.argv
 PUBLIC_BUILD_SLOTS=threading.BoundedSemaphore(3)
 PUBLIC_AI_SLOT=threading.BoundedSemaphore(1)
+FLASH_KEY=os.environ.pop('DEEPSEEK_API_KEY','').strip() if CLOUD else ''
+AI_CODES={hashlib.sha256(s.strip().encode()).digest() for s in
+          os.environ.pop('AI_ACCESS_CODES','').split(',') if s.strip()} if CLOUD else set()
+DAILY=int(os.getenv('AI_DAILY_LIMIT','10')) if CLOUD else 0
+SITE_DAILY=int(os.getenv('AI_SITE_DAILY_LIMIT','50')) if CLOUD else 0
+BEIJING=timezone(timedelta(hours=8))
+
+class DailyQuota:
+    def __init__(self):
+        self.day=None
+        self.counts={}
+        self.total=0
+        self.lock=threading.Lock()
+
+    def reserve(self,identity):
+        with self.lock:
+            today=datetime.now(BEIJING).date()
+            if self.day!=today:
+                self.day=today
+                self.counts.clear()
+                self.total=0
+            used=self.counts.get(identity,0)
+            if used>=DAILY:raise ValueError('今日个人调用次数已用完，北京时间零点重置。')
+            if self.total>=SITE_DAILY:raise ValueError('全站今日 AI 次数已用完，北京时间零点重置。')
+            self.total+=1
+            self.counts[identity]=used+1
+            return DAILY-used-1
+
+quota=DailyQuota()
+
+def visitor(headers,code):
+    if AI_CODES:
+        digest=hashlib.sha256(code.strip().encode()).digest()
+        if digest not in AI_CODES:raise ValueError('请检查个人邀请码。')
+        return digest
+    # Render appends the client address. Ignore any earlier client-supplied values.
+    try:address=ip_address(headers.get('X-Forwarded-For','').split(',')[-1].strip())
+    except ValueError:raise ValueError('无法确认访客地址，请联系管理员。') from None
+    if address.version==6:
+        address=address.ipv4_mapped or ip_network((address,64),strict=False).network_address
+    return hashlib.sha256(address.packed).digest()
 CDN_ASSETS={
     'three.module.min.js':'three@0.166.1/build/three.module.min.js',
     'codemirror.js':'codemirror@5.65.16/lib/codemirror.js',
@@ -576,19 +618,19 @@ def run(src,kind):
             proc.join()
             raise ValueError('几何计算进程意外退出。请修改尺寸或重新运行，工作台会自动重启计算进程。') from exc
 
-def ai(d):
+def ai(d,messages=None):
     url=d['url'].strip().rstrip('/')
     u=urlsplit(url)
     if u.scheme!='https' and not (u.scheme=='http' and u.hostname in ('localhost','127.0.0.1')):raise ValueError('请使用 HTTPS 或本机接口')
     key=d.get('key','').strip() or (os.getenv('OPENAI_API_KEY','') if url=='https://api.openai.com/v1' else '')
     headers={'Content-Type':'application/json'}
     if key:headers['Authorization']='Bearer '+key
-    rule,prompt=generation_messages(d,SCRIPT_RULE)
+    rule,prompt=messages or generation_messages(d,SCRIPT_RULE)
     body=dict(model=d['model'],messages=[dict(role='system',content=rule),dict(role='user',content=prompt)])
     if url=='https://api.deepseek.com' and d['model'] in ('deepseek-flash','deepseek-v4-pro'):
         pro=d['model']=='deepseek-v4-pro'
         body['thinking']={'type':'enabled' if pro else 'disabled'}
-        body['max_tokens']=8192 if pro else 4096
+        body['max_tokens']=3000 if CLOUD else (8192 if pro else 4096)
     try:
         with urlopen(Request(url+'/chat/completions',json.dumps(body).encode(),headers),timeout=155) as r:
             response=json.load(r)
@@ -620,6 +662,31 @@ def public_index(source):
     return index.encode('utf-8')
 
 class Handler(BaseHTTPRequestHandler):
+    def flash(self,d):
+        if not FLASH_KEY:return self.reply({'error':'管理员尚未启用 AI 建模。'},status=503)
+        try:
+            if not isinstance(d,dict) or any(not isinstance(d.get(k,''),str) for k in ('prompt','code','accessCode')):
+                raise ValueError('请输入建模要求。')
+            # Only accept CAD input. Never forward provider settings from the browser.
+            messages=generation_messages(dict(prompt=d.get('prompt',''),edit=d.get('edit') is True,
+                                               code=d.get('code','')),SCRIPT_RULE)
+            identity=visitor(self.headers,d.get('accessCode',''))
+        except ValueError as exc:
+            return self.reply({'error':str(exc)},status=400)
+        if not PUBLIC_AI_SLOT.acquire(blocking=False):
+            return self.reply({'error':'AI 正在处理其他请求，请稍后再试。'},status=429)
+        try:
+            try:remaining=quota.reserve(identity)
+            except ValueError as exc:return self.reply({'error':str(exc)},status=429)
+            try:
+                result=ai(dict(url='https://api.deepseek.com',model='deepseek-flash',key=FLASH_KEY),messages)
+            except Exception as exc:
+                status=exc.__cause__.code if isinstance(exc.__cause__,HTTPError) else None
+                result={'error':{401:'请管理员检查 DeepSeek 密钥',402:'DeepSeek 余额不足',
+                                 429:'DeepSeek 暂时限流'}.get(status,'生成失败，请稍后重试')+f'。今日个人剩余 {remaining} 次。'}
+            return self.reply(dict(result,remaining=remaining))
+        finally:
+            PUBLIC_AI_SLOT.release()
     def setup(self):
         super().setup()
         if PUBLIC_HOST:
@@ -657,7 +724,9 @@ class Handler(BaseHTTPRequestHandler):
         if self.path=='/healthz':return self.reply({'ok':True})
         if not self.request_origin():return self.send_error(403)
         if self.path=='/workspace-config':
-            return self.reply({'trustedPython':TRUSTED_PYTHON,'publicPreview':bool(PUBLIC_HOST),'aiAvailable':not CLOUD})
+            return self.reply({'trustedPython':TRUSTED_PYTHON,'publicPreview':bool(PUBLIC_HOST),
+                               'aiAvailable':bool(FLASH_KEY) if CLOUD else not PUBLIC_HOST,
+                               'cloudFlash':CLOUD,'dailyLimit':DAILY,'needsCode':bool(AI_CODES)})
         name=urlsplit(self.path).path[1:] or 'index.html'
         p=ROOT/name
         if p.resolve().parent!=ROOT or not p.is_file():return self.send_error(404)
@@ -668,6 +737,13 @@ class Handler(BaseHTTPRequestHandler):
         origin=self.request_origin()
         if not origin or self.headers.get('Origin')!=origin or self.headers.get_content_type()!='application/json':
             return self.send_error(403)
+        if CLOUD and self.path=='/flash':
+            try:
+                n=int(self.headers.get('Content-Length','0'))
+                if not 0<n<=32000:raise ValueError()
+                data=json.loads(self.rfile.read(n))
+            except ValueError:return self.reply({'error':'请求格式错误或过长'},status=400)
+            return self.flash(data)
         if (PUBLIC_HOST or CLOUD) and self.path not in ('/local','/build','/stl','/step','/involute'):
             return self.send_error(404)
         if CLOUD and self.path=='/local':

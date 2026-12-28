@@ -7,7 +7,7 @@
 <button id="new" title="新建空白项目"><i data-lucide="file-plus"></i>新建</button>
 <button id="open" title="打开 Python 脚本"><i data-lucide="folder-open"></i>打开</button><span class="grow"></span>
 <button id="gears"><i data-lucide="settings"></i>齿轮设计</button><button id="templates"><i data-lucide="blocks"></i>零件库</button>
-<button id="openChat" aria-controls="right" aria-expanded="false"><i data-lucide="sparkles"></i>AI 建模</button><span class="sep"></span>
+<button hidden id="openChat" aria-controls="right" aria-expanded="false"><i data-lucide="sparkles"></i>AI 建模</button><span class="sep"></span>
 <button class="primary" id="export"><i data-lucide="download"></i>导出<i data-lucide="chevron-down"></i></button>
 </header>
 <main>
@@ -30,6 +30,8 @@
 <div id="proposal" hidden><strong id="dimensions"></strong><pre id="review"></pre><button class="primary" id="applyCode">应用到工作台</button><button id="refine">修改这版草稿</button><button id="discard">放弃这版</button></div>
 </div>
 <div id="composer"><label><input type="checkbox" id="editPart">修改当前脚本</label>
+<div hidden id="quotaInfo" role="status"></div>
+<input hidden id="accessCode" type="password" autocomplete="off" placeholder="个人邀请码" aria-label="个人邀请码" maxlength="128">
 <label><input type="checkbox" id="freeGear">齿轮也由模型自由编写</label>
 <textarea id="prompt" rows="4" maxlength="1000" placeholder="描述形状、尺寸和孔位…" aria-label="建模要求"></textarea>
 <div><button id="provider" title="选择模型">本机 Qwen3</button><button id="send">生成脚本<i data-lucide="arrow-up"></i></button></div></div>
@@ -37,5 +39,5 @@
 </main>
 <footer><span id="status" aria-live="polite">等待脚本</span><span id="stats" hidden></span><span class="grow"></span><span>单位 mm</span><span class="sep"></span><span id="runtime">CadQuery 2.8</span></footer>
 <dialog id="dialog"><div class="bar"><strong id="heading"></strong><span class="grow"></span><button id="close"><i data-lucide="x"></i></button></div><div id="content"></div></dialog>
-<script src="codemirror.js"></script><script src="python.js"></script><script src="lucide.min.js"></script><script type="module" src="app.js"></script></body></html>
+<script src="codemirror.js"></script><script src="python.js"></script><script src="lucide.min.js"></script><script type="module" src="app.js?flash=1"></script></body></html>
 

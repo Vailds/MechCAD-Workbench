@@ -1,0 +1,42 @@
+== 1. 尺寸与实体核对 ==
+  OK · 长方体包围盒 42×27×8
+  OK · 圆柱包围盒 Ø50×60
+  OK · 4 孔板：孔数与体积核对
+  OK · 分离多实体：3 个实体
+== 2. 新补齐的 Python 语法 ==
+  OK · 增量赋值
+  OK · while 循环
+  OK · 列表推导式
+  OK · 带条件推导
+  OK · def 函数
+  OK · lambda 回调
+  OK · from math import
+  OK · 切片
+  OK · 布尔条件
+  OK · 取模与整除
+  OK · 成员判断
+  OK · offset2D
+  OK · rotateAboutCenter
+  OK · cq.Plane.XY
+== 3. 错误定位与参数提示 ==
+  OK · 语法错误带行号
+  OK · 未定义变量
+  OK · 危险导入被拦截
+  OK · 无限循环被预算拦截
+  OK · 负尺寸友好提示
+  OK · 过大孔零实体提示
+  OK · 大圆角内核提示
+== 4. examples 零件脚本与参数级报错 ==
+  OK · 10 个示例脚本全部构建成功
+  OK · 法兰盘内孔过大：报错指向参数
+  OK · 齿轮中心孔过大：报错指向 bore
+== 5. 可信 CQGI 路径 ==
+  OK · CQGI 自动补 show_object 并构建
+  OK · CQGI 识别 show_object
+== 6. 超时、进程重启与 run() 路径 ==
+  OK · run() 正常返回尺寸与统计
+Process Process-1:
+  OK · 超时停止并自动重启计算进程
+  OK · worker 终止后自动重建
+
+结果：33 通过，0 失败

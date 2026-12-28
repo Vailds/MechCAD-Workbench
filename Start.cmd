@@ -1,7 +1,7 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-set "MECH_PORT=8876"
+set "MECH_PORT=8896"
 if "%~1"=="--trusted-python" set "MECH_PORT=8793"
 set "PY=..\..\work\env\Scripts\python.exe"
 if exist "%PY%" goto run

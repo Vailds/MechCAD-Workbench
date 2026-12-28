@@ -288,3 +288,5 @@ for tooth in range(teeth):
 
 result = cq.Workplane("XY").polyline(points).close().extrude(thickness)
 result = result.faces(">Z").workplane().hole(bore)`
+Object.assign(labels,{od:'外径',id_d:'内径'})
+Object.assign(labels,{helix:'螺旋角',thickness:'厚度',bore:'中心孔径'})

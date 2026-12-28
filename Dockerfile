@@ -13,7 +13,8 @@ RUN apt-get update \
 
 WORKDIR /app
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt \
+    && python -c "import cadquery as cq; assert cq.Workplane('XY').box(1,2,3).val().isValid()"
 COPY server.py local_ai.py ./
 COPY static/ static/
 

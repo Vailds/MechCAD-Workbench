@@ -28,33 +28,44 @@ def infer(system,prompt):
             raise ValueError('本地模型超时或退出，请重试')
         finally:timer.cancel()
 
-def local_ai(d, script_rule):
-    prompt=d['prompt'].strip()[:1200]
-    system=script_rule+'\nUse reasonable sample dimensions if the user gives none.'
-    if re.search(r'渐开线|involute',prompt,re.I):
-        system=script_rule
-        prompt="""Write a Python script for this involute spur gear request: """+prompt+"""
-Defaults: teeth=24, module=2, pressure=20 degrees, thickness=8, bore=12.
-Algorithm:
-1. Import math and cadquery as cq. Define dimensions, then rp=module*teeth/2,
-rb=rp*math.cos(alpha), ra=rp+module, rf=rp-1.25*module,
-h=math.pi/(2*teeth)+math.tan(alpha)-alpha, tm=math.sqrt((ra/rb)*(ra/rb)-1).
-2. Set points=[] before the loop. For i in range(teeth), compute c=2*math.pi*i/teeth.
-Append root point using radius rf, angle c-h.
-3. Inside the same tooth loop: for j in range(13), set t=tm*j/12,
-r=rb*math.sqrt(1+t*t), a=c-h+t-math.atan(t). Append (r*math.cos(a),r*math.sin(a)).
-4. Still inside tooth loop: for j in range(12,-1,-1), calculate the same t and r,
-a=c+h-t+math.atan(t), append the XY point. Then append root point at angle c+h.
-5. Outside all loops: result=cq.Workplane("XY").polyline(points).close().extrude(thickness).
-Then result=result.faces(">Z").workplane().hole(bore).
-Return raw Python starting with import cadquery as cq. No explanations or markdown.
+def generation_messages(d, script_rule):
+    task=d['prompt'].strip()
+    if not task or len(task)>1200:
+        raise ValueError("请输入 1 到 1200 字的要求")
+    system=script_rule+"""
+Use the request to derive geometry from scratch. Reason about the profile, feature positions and topology.
+Do not substitute an easier shape or omit requested features. Use millimeters.
+Put numeric parameters on separate lines. Use the appropriate mathematical equations for curved profiles.
+CadQuery conventions: circle takes radius, hole takes diameter. Use a closed wire before extruding.
+To distribute geometry use a loop or polarArray. Return a complete executable script without markdown.
 """
-    if re.search(r'^(把|将|给|修改|调整|增加|去掉)|当前|这个|已有|刚才',prompt):
-        prompt='已有代码：\n'+d.get('code','')[:3300]+'\n返回完整修改后的代码：'+prompt
+    system+="""Prefer simple exact Workplane operations. API reference:
+.polygon(nSides, diameter) uses the vertex circle diameter.
+.circle(radius), .rect(width,height), .box(length,width,height), .extrude(distance)
+.faces(">Z").workplane().hole(diameter) drills through from the top.
+.pushPoints([(x,y), ...]) places features at XY tuples.
+.polarArray(radius,0,360,count) creates equally spaced locations.
+Use numeric scalar variables. Never multiply tuples by floats. Use math.radians for degrees.
+Return raw code only. Do not use .val(), print, show or exports."""
+    sections=[]
+    if d.get('edit'):
+        src=d.get('code','')
+        if not src.strip():raise ValueError('需要提供待修改脚本')
+        if len(src)>4200:raise ValueError('当前脚本过长，请简化后重试，避免模型丢失特征。')
+        sections.extend(['当前脚本',src,'请保留未涉及的尺寸和特征，返回修改后的完整代码。'])
     if d.get('error'):
-        prompt+='\n修复这段代码并返回完整脚本：\n'+d.get('failed','')[:3300]+'\n报错：'+d['error'][:350]
-    s=infer(system,prompt)
-    s=s.split('</think>')[-1].strip()
-    if '```' in s:s=s.split('```')[1].removeprefix('python').removeprefix('py').strip()
-    return {'code':s}
+        sections.extend(['上次生成的脚本',d.get('failed','')[:4200],'CadQuery 报错',d['error'][:400],
+                         '修复错误并保留原始需求，返回完整代码。'])
+    sections.extend(['用户要求',task])
+    return system,'\n'.join(sections)
 
+
+def extract_script(raw):
+    text=raw.split('</think>')[-1].strip()
+    match=re.search(r"```(?:python|py)?\s*\n(.*?)```",text,re.I|re.S)
+    return match[1].strip() if match else text
+
+
+def local_ai(d, script_rule):
+    system,prompt=generation_messages(d,script_rule)
+    return {'code':extract_script(infer(system,prompt)), 'source':'Qwen3'}

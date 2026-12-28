@@ -6,7 +6,8 @@
 <span class="sep"></span><button id="project"><span id="title">未命名项目</span><i data-lucide="chevron-down"></i></button>
 <button id="new" title="新建空白项目"><i data-lucide="file-plus"></i>新建</button>
 <button id="open" title="打开 Python 脚本"><i data-lucide="folder-open"></i>打开</button><span class="grow"></span>
-<button id="templates"><i data-lucide="blocks"></i>零件库</button><span class="sep"></span>
+<button id="gears"><i data-lucide="settings"></i>齿轮设计</button><button id="templates"><i data-lucide="blocks"></i>零件库</button>
+<button id="openChat" aria-controls="right" aria-expanded="false"><i data-lucide="sparkles"></i>AI 建模</button><span class="sep"></span>
 <button class="primary" id="export"><i data-lucide="download"></i>导出<i data-lucide="chevron-down"></i></button>
 </header>
 <main>
@@ -18,7 +19,20 @@
 <section id="view">
 <div class="viewhead"><button id="views">等轴测<i data-lucide="chevron-down"></i></button><span class="grow"></span><button id="expand" title="最大化视窗"><i data-lucide="maximize"></i></button></div>
 <div id="viewport"></div><div id="emptyView"><strong>从空白项目开始</strong><span>输入脚本可实时预览，或载入可编辑的起始代码。</span><button class="primary" id="starter"><i data-lucide="code-xml"></i>插入建模代码</button><a href="https://cadquery.readthedocs.io/en/latest/examples.html" target="_blank" rel="noopener noreferrer">CadQuery 建模文档</a></div><div id="busy" hidden>正在构建实体…</div><div id="axis"></div>
-<div id="tools"></div><div id="error" hidden></div>
+<div id="tools"></div><div id="error" hidden><span id="errorText"></span><button id="retryRun" class="primary" hidden><i data-lucide="refresh-cw"></i><span id="retryLabel">重新运行</span></button></div>
+</section>
+<section id="right" hidden>
+<div class="bar"><strong><i data-lucide="sparkles"></i>AI 建模</strong><span class="grow"></span><button id="collapse" title="收起助手"><i data-lucide="panel-right-close"></i></button></div>
+<div id="chat">
+<div id="welcome"><h2>描述你的零件</h2><p>写出形状和尺寸，单位为毫米。生成后可检查代码和外形尺寸，再决定是否应用。</p>
+<button id="example" class="item">生成外径 60、内径 32、长 45 的轴套</button></div>
+<div id="messages" aria-live="polite"></div>
+<div id="proposal" hidden><strong id="dimensions"></strong><pre id="review"></pre><button class="primary" id="applyCode">应用到工作台</button><button id="refine">修改这版草稿</button><button id="discard">放弃这版</button></div>
+</div>
+<div id="composer"><label><input type="checkbox" id="editPart">修改当前脚本</label>
+<label><input type="checkbox" id="freeGear">齿轮也由模型自由编写</label>
+<textarea id="prompt" rows="4" maxlength="1000" placeholder="描述形状、尺寸和孔位…" aria-label="建模要求"></textarea>
+<div><button id="provider" title="选择模型">本机 Qwen3</button><button id="send">生成脚本<i data-lucide="arrow-up"></i></button></div></div>
 </section>
 </main>
 <footer><span id="status" aria-live="polite">等待脚本</span><span id="stats" hidden></span><span class="grow"></span><span>单位 mm</span><span class="sep"></span><span id="runtime">CadQuery 2.8</span></footer>

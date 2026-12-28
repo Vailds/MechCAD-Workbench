@@ -83,7 +83,7 @@ export function display(d,reset){
  const wire=new T.BufferGeometry()
  wire.setAttribute('position',new T.Float32BufferAttribute(seg,3))
  center.copy(c)
- extent=Math.max(...d.size)
+ extent=Math.max(...d.size,1)
  const reframe=reset||extent>size*1.5||extent<size*.28||origin.distanceTo(c)>size*.58
  if(reframe){origin.copy(c);size=extent}
  for(const [o,b] of [[mesh,geo],[edges,wire]]){o.geometry.dispose();o.geometry=b;o.position.copy(origin).negate()}

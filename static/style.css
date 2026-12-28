@@ -23,3 +23,13 @@ dialog{padding:0;border:none;border-radius:14px;width:min(420px,94vw);box-shadow
 #content .item{margin:6px 0;padding:10px 14px}
 #dialog{max-height:88dvh;overflow:auto}
 #error{white-space:pre-wrap}
+#right{background:white;min-width:0}
+#composer textarea{width:100%;margin-top:10px;border:0;resize:vertical;outline:none;min-height:65px;line-height:1.6}
+#composer input[type=checkbox]{display:block;accent-color:var(--blue)}
+#proposal{margin:0 15px 18px;display:grid;gap:10px}
+#review{font:13px/1.6 Consolas,monospace;background:#f4f7fc;padding:12px;border-radius:8px;overflow:auto;max-height:35vh;margin:0}
+#messages div{white-space:pre-wrap}
+#example{margin-top:18px;white-space:normal;text-align:left}
+#openChat[aria-expanded=true]{background:#f2efff}
+#messages pre{overflow:auto;max-height:240px;font:12px/1.6 Consolas,monospace}#messages summary{cursor:pointer;color:#235acc}#content select{display:block;padding:9px;margin:8px 0;width:100%}#content label:has(input){display:block}#provider{max-width:60%;overflow:hidden;text-overflow:ellipsis;display:block}
+#gearInputs{display:grid;grid-template-columns:1fr 1fr;gap:8px 14px}#gearInputs label,#content label:has(#hand){display:block;font-size:13px}#gearSummary{color:#245ecd;margin:12px 0}#gearNote{margin-bottom:12px}#composer label{font-size:12px}#gearInputs input{margin-bottom:4px!important}

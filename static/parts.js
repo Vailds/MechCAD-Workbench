@@ -1,4 +1,55 @@
 export const parts={
+'组合体 · 双筋轴承支座':`import cadquery as cq
+
+# 底板、立板、轴承座和两块三角筋，合并为一个实体
+base_l = 110
+base_w = 76
+base_t = 10
+plate_t = 12
+axis_h = 52
+seat_d = 48
+seat_w = 32
+bore_d = 26
+rib_t = 6
+mount_d = 8
+
+base = cq.Workplane("XY").box(base_l, base_w, base_t, centered=(True, True, False))
+base = base.faces(">Z").workplane().rect(base_l-20, base_w-20, forConstruction=True).vertices().hole(mount_d)
+plate = cq.Workplane("XY").box(seat_d, plate_t, axis_h, centered=(True, True, False))
+seat = cq.Workplane("XZ").center(0, axis_h).circle(seat_d/2).extrude(seat_w/2, both=True)
+result = base.union(plate).union(seat)
+for side in [-1, 1]:
+    outline = [(0, base_t), (base_w/2-4, base_t), (0, axis_h)]
+    rib = cq.Workplane("YZ").polyline(outline).close().extrude(rib_t)
+    result = result.union(rib.translate((side*seat_d/3-rib_t/2, 0, 0)))
+hole = cq.Workplane("XZ").center(0, axis_h).circle(bore_d/2).extrude(base_w, both=True)
+result = result.cut(hole)`,
+'装配体 · 滚轮与轴套':`import cadquery as cq
+
+# 五个独立零件。轴向间距为 0 时装配，调大可查看各零件
+shaft_d = 16
+shaft_l = 64
+wheel_d = 56
+wheel_w = 24
+sleeve_d = 24
+washer_t = 3
+clearance = 0.2
+spacing = 0
+
+def ring(outer, inner, width):
+    return cq.Workplane("XY").circle(outer/2).circle(inner/2).extrude(width)
+
+shaft = cq.Workplane("XY").circle(shaft_d/2).extrude(shaft_l)
+shaft = shaft.translate((0, 0, -shaft_l/2))
+sleeve = ring(sleeve_d, shaft_d+clearance, wheel_w)
+wheel = ring(wheel_d, sleeve_d+clearance, wheel_w)
+washer = ring(sleeve_d+8, shaft_d+clearance, washer_t)
+result = cq.Assembly(name="roller")
+result.add(shaft, name="shaft")
+result.add(sleeve.translate((0, 0, -wheel_w/2 + spacing)), name="sleeve")
+result.add(wheel.translate((0, 0, -wheel_w/2 + 2*spacing)), name="wheel")
+result.add(washer.translate((0, 0, -wheel_w/2-washer_t-clearance-spacing)), name="lower_washer")
+result.add(washer.translate((0, 0, wheel_w/2+clearance+3*spacing)), name="upper_washer")`,
 '法兰盘':`import cadquery as cq
 
 # 法兰盘参数 (mm)
@@ -289,4 +340,5 @@ for tooth in range(teeth):
 result = cq.Workplane("XY").polyline(points).close().extrude(thickness)
 result = result.faces(">Z").workplane().hole(bore)`
 Object.assign(labels,{od:'外径',id_d:'内径'})
+Object.assign(labels,{base_l:'底板长',base_w:'底板宽',base_t:'底板厚',plate_t:'立板厚',axis_h:'轴线高度',seat_d:'座外径',seat_w:'座宽',bore_d:'孔径',rib_t:'筋厚',mount_d:'安装孔径',shaft_d:'轴径',shaft_l:'轴长',wheel_d:'滚轮外径',wheel_w:'滚轮宽度',sleeve_d:'轴套外径',washer_t:'垫圈厚度',clearance:'配合间隙',spacing:'轴向分解间距'})
 Object.assign(labels,{helix:'螺旋角',thickness:'厚度',bore:'中心孔径'})

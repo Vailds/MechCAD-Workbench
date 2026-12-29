@@ -1,9 +1,11 @@
-import {getLlama,LlamaChatSession,QwenChatWrapper} from '../../work/llm/node_modules/node-llama-cpp/dist/index.js'
-import {fileURLToPath} from 'node:url'
+import {pathToFileURL} from 'node:url'
+import {join} from 'node:path'
 import readline from 'node:readline'
 
+const root=process.argv[2]
+const {getLlama,LlamaChatSession,QwenChatWrapper}=await import(pathToFileURL(join(root,'node_modules/node-llama-cpp/dist/index.js')).href)
 const llama=await getLlama({gpu:false,build:'never',maxThreads:8})
-const model=await llama.loadModel({modelPath:fileURLToPath(new URL('../../work/llm/model.gguf',import.meta.url))})
+const model=await llama.loadModel({modelPath:join(root,'model.gguf')})
 const ctx=await model.createContext({contextSize:4096,threads:8})
 const seq=ctx.getSequence()
 for await(const line of readline.createInterface({input:process.stdin})){

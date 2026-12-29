@@ -1,6 +1,8 @@
 import {view,display,clearView} from './view.js'
 import {gearDialog} from './gears.js'
 import {parts,labels} from './parts.js'
+import {assemblyDialog,checkRoundPart} from './assembly.js'
+import {designReview} from './engineer.js'
 const $=id=>document.getElementById(id),on=(id,fn)=>$(id).onclick=fn,icons=()=>lucide.createIcons(),store=localStorage
 const untitled='未命名项目'
 let timer,version=0,last='',current=untitled,trusted=false
@@ -65,6 +67,10 @@ function show(d,code,reset){
  $('stats').hidden=false
  $('export').disabled=false
  $('status').textContent='构建成功  ·  '+d.ms+' ms'
+ if(d.conflicts)$('status').textContent=d.conflicts.length?'装配干涉 · '+d.conflicts.length+' 对零件重叠':'装配检查 · 无体积干涉'
+ if(d.overlap!==undefined){
+   $('status').textContent=d.overlap>1e-6?'装配干涉 · 重叠 '+Number(d.overlap.toPrecision(5))+' mm³':'装配检查 · 无体积干涉'
+ }
  $('stats').textContent=d.count+' 个实体     '+d.size.map(v=>+v.toFixed(2)).join(' × ')+' mm     体积 '+(d.volume/1000).toFixed(2)+' cm³'
  $('stats').title='表面积 '+d.area.toFixed(2)+' mm²'
 }
@@ -119,13 +125,17 @@ on('retryRun',()=>build())
 for(const n of ['undo','redo'])on(n,()=>{cm[n]();if(!$('fields').hidden)fields()})
 function fields(){
  const box=$('fields');box.replaceChildren()
+ let component=''
  cm.getValue().split('\n').forEach((line,i)=>{
- const m=line.match(/^([a-zA-Z_]\w*)\s*=\s*(-?\d+\.?\d*(?:[eE][+-]?\d+)?)\s*(?:#.*)?$/)
+ if(/^\S/.test(line))component=line.match(/^def build_([ab])\(\):$/)?.[1]?.toUpperCase()||''
+ const m=(component?line.replace(/^    /,''):line).match(/^([a-zA-Z_]\w*)\s*=\s*(-?\d+\.?\d*(?:[eE][+-]?\d+)?)\s*(?:#.*)?$/)
  if(!m)return
  const l=document.createElement('label'),input=document.createElement('input')
  const whole=['hole_count','teeth','flank_samples','arc_samples'].includes(m[1])
  const unit=whole?'':['pressure','helix'].includes(m[1])?' °':labels[m[1]]?' mm':''
  l.textContent=(labels[m[1]]?.split('|')[0]||'参数')+unit+' · '+m[1]
+ if(component)l.textContent='零件 '+component+' · '+l.textContent
+ if(m[1]==='offset'&&!component&&cm.getValue().includes('def build_b():'))l.textContent='轴向偏移 mm · offset'
  input.type='number';input.step=whole?'1':'any';input.value=m[2]
  input.name=m[1]
  input.oninput=()=>{
@@ -153,6 +163,17 @@ function item(name,icon,fn){
 on('close',()=>dlg.close())
 dlg.onclick=e=>{if(e.target===dlg)dlg.close()}
 on('gears',()=>gearDialog({modal,post,cm,replace,show,dlg}))
+let targetPart=''
+function selectTarget(id){
+ if(id)design.setMode(false)
+ targetPart=id
+ $('partTarget').hidden=!id
+ $('targetLabel').textContent=id?'独立生成零件 '+id:''
+ $('editPart').disabled=Boolean(id)
+ if(id)$('editPart').checked=false
+}
+on('exitTarget',()=>selectTarget(''))
+on('assemble',()=>assemblyDialog({modal,post,cm,replace,show,dlg,current,setPanel,clearProposal,trusted,selectTarget}))
 on('templates',()=>{
  modal('零件库','<p>载入参数化示例，替换当前脚本。可撤销。</p>')
  for(const [name,code] of Object.entries(parts))item(name,'box',()=>{replace(code,name);build(true)})
@@ -219,6 +240,7 @@ function setPanel(open){
 }
 on('openChat',()=>setPanel($('right').hidden))
 on('collapse',()=>setPanel(false))
+on('assemblyExample',()=>$('assemble').click())
 on('example',()=>{
  $('prompt').value=$('example').textContent
  $('editPart').checked=false
@@ -246,13 +268,18 @@ on('applyCode',()=>{
    clearProposal()
    return
  }
- const {code,data,edit}=proposal
+ const {code,data,edit,part}=proposal
  clearProposal()
- replace(code,edit?current:'AI 建模项目')
+ replace(code,part?'零件 '+part:edit?current:'AI 建模项目')
  show(data,code,true)
  $('editPart').checked=true
  chatLine('已应用。点击左侧「参数」调整尺寸，或用撤销恢复旧脚本。')
  if(innerWidth<=880)setPanel(false)
+ if(part){
+   selectTarget('')
+   $('assemble').click()
+   $('save'+part).focus()
+ }
 })
 function recordScript(code,caption){
  const details=document.createElement('details')
@@ -271,20 +298,50 @@ const presets={
  custom:{url:'',model:'',label:'自定义兼容接口'}
 }
 let provider={path:'local',preset:'local',url:'',model:'',key:''}
-on('provider',()=>{
+let flashVault='disabled'
+function vaultStatus(state){
+ flashVault=state||'disabled'
+ $('flashSettings').textContent=state==='saved'?'密钥已保存 · 管理':'配置 DeepSeek Flash 密钥'
+}
+function flashAuth(){
+ if(provider.preset==='flash'&&provider.key)return {key:provider.key}
+ return flashVault==='saved'?{savedFlash:true}:null
+}
+function chooseModel(flash=false){
  modal('选择代码生成模型',`<label>模型来源<select id="source"></select></label>
  <p id="modelHint"></p>
  <section id="cloudInputs">
  <label>接口根地址<input id="endpoint"></label>
  <label>模型名称<input id="modelId"></label>
- <label>API Key<input id="secret" type="password" autocomplete="off"></label>
+ <label>API Key<input id="secret" type="password" autocomplete="off" spellcheck="false"></label>
+ <section id="flashStorage" hidden>
+ <p id="keyInfo" role="status"></p>
+ <label id="persistLabel"><input id="persistFlash" type="checkbox" checked> 保存到当前用户的 Windows 凭据管理器</label>
+ <button id="removeFlash" hidden>删除本机密钥</button>
+ </section>
  <label><input id="repairAI" type="checkbox" checked> 构建报错时允许再请求一次修复</label>
- <p>点击生成后，描述、勾选的脚本和修复信息会发送至所选服务并按量计费。密钥只保留在当前页面内存中。</p>
+ <p>点击生成后，描述、勾选的脚本和修复信息会发送至所选服务并按量计费。未保存的密钥仅在本页有效。</p>
  </section><p id="configError" role="alert"></p>
  <button id="acceptModel" class="primary">应用设置</button>`)
  const source=$('source')
- for(const [id,v] of Object.entries(presets))source.add(new Option(v.label,id))
- source.value=provider.preset
+ for(const [id,v] of Object.entries(presets)){
+   if(id!=='local'||hasLocalModel)source.add(new Option(v.label,id))
+ }
+ source.disabled=flash
+ source.value=flash?'flash':provider.preset
+ function storageControls(){
+   const saved=flashVault==='saved',available=flashVault==='empty'||saved
+   $('flashStorage').hidden=source.value!=='flash'||flashVault==='disabled'
+   $('keyInfo').textContent=saved?'已保存 · 留空使用本机密钥，填入新密钥可更换。':
+     available?'仅供本机 DeepSeek Flash 使用，保存时不发起计费请求。':'当前无法连接 Windows 凭据管理器，可临时使用。'
+   $('secret').placeholder=source.value==='flash'&&saved?'已保存 · 留空即可使用':'粘贴 API Key'
+   $('persistLabel').hidden=!available
+   $('removeFlash').hidden=!saved
+ }
+ function saving(value){
+   for(const id of ['acceptModel','removeFlash','secret','close','persistFlash'])$(id).disabled=value
+   source.disabled=value||flash
+ }
  function choose(){
    const id=source.value,selected=presets[id]
    const saved=id===provider.preset
@@ -292,7 +349,8 @@ on('provider',()=>{
    $('endpoint').value=saved?provider.url:selected.url
    $('modelId').value=saved?provider.model:selected.model
    $('endpoint').readOnly=$('modelId').readOnly=id!=='custom'
-   $('secret').value=selected.url&&selected.url===provider.url||saved?provider.key:''
+   $('secret').value=saved?provider.key:''
+   storageControls()
    $('repairAI').checked=provider.repair!==false
    $('modelHint').textContent=id==='local'?'脚本由本机 Qwen3 编写。':id==='pro'?'适合复杂特征，启用思考，单次输出上限 8192 tokens。':id==='flash'?'快速试形，关闭思考，单次输出上限 4096 tokens。':'请使用对应平台的 API 密钥。'
    $('configError').textContent=''
@@ -301,23 +359,52 @@ on('provider',()=>{
  $('endpoint').oninput=()=>{$('secret').value=''}
  dlg.onclose=()=>{$('secret')?.remove();dlg.onclose=null}
  choose()
- on('acceptModel',()=>{
+ on('removeFlash',async()=>{
+   if(!window.confirm('从本机删除已保存的 DeepSeek Flash 密钥？删除后需重新填写才能调用。'))return
+   saving(true)
+   try{
+     vaultStatus((await post('flash-key',{action:'delete'})).flashVault)
+     if(provider.preset==='flash')provider.key=''
+     $('secret').value=''
+     storageControls()
+     $('configError').textContent=flashVault==='empty'?'已从 Windows 凭据管理器删除。':'无法确认删除结果，请检查 Windows 凭据管理器。'
+   }catch(e){$('configError').textContent=e.message}
+   finally{saving(false)}
+ })
+ on('acceptModel',async()=>{
    const preset=source.value,url=$('endpoint').value.trim(),model=$('modelId').value.trim()
    const path=preset==='local'?'local':'ai'
-   const key=$('secret').value.trim()
-   if(path==='ai'&&(!url||!model||(!key&&preset!=='custom'))){
+   let key=$('secret').value.trim()
+   if(path==='ai'&&(!url||!model||(!key&&preset!=='custom'&&!(preset==='flash'&&flashVault==='saved')))){
      $('configError').textContent='请填写接口、模型和对应的 API Key。'
      return
    }
+   if(preset==='flash'&&key&&!$('flashStorage').hidden&&!$('persistLabel').hidden&&$('persistFlash').checked){
+     saving(true)
+     try{
+       vaultStatus((await post('flash-key',{action:'save',key})).flashVault)
+       if(flashVault!=='saved')throw Error('无法确认保存结果，请检查 Windows 凭据管理器。')
+       key=''
+       $('secret').value=''
+     }catch(e){$('configError').textContent=e.message;return}
+     finally{saving(false)}
+   }
    provider={path,preset,url,model,key,repair:$('repairAI').checked}
-   $('provider').textContent=preset==='custom'?model:presets[preset].label
+   $('provider').textContent=design.active?'DeepSeek Flash':preset==='custom'?model:presets[preset].label
    dlg.close()
  })
-})
+}
+on('provider',()=>chooseModel(design.active))
+on('flashSettings',()=>chooseModel(true))
+const design=designReview({post,cm,replace,show,clearProposal,selectTarget,
+ providerName:()=>provider.preset==='custom'?provider.model:presets[provider.preset].label,
+ getAuth:flashAuth,configure:()=>chooseModel(true)})
 async function generate(refine=false){
+ if(design.active)return design.plan()
  const prompt=$('prompt').value.trim()
  if(!prompt||$('send').disabled)return
- if(/齿轮|齿数|模数|\bgear\b/i.test(prompt)&&!$('freeGear').checked){
+ const part=refine===true?proposal?.part:targetPart
+ if(!part&&/齿轮|齿数|模数|\bgear\b/i.test(prompt)&&!$('freeGear').checked){
    gearDialog({modal,post,cm,replace,show,dlg},prompt)
    return
  }
@@ -334,9 +421,17 @@ async function generate(refine=false){
  const path=provider.path
  const name=path==='local'?'本机 Qwen3':provider.model
  const reply=chatLine(name+' 正在编写 CadQuery 脚本…')
- const request={prompt,edit:Boolean(draft)||edit,code:draft||(edit?original:'')}
+ const request={prompt,edit:Boolean(draft)||edit,code:draft||(edit?original:''),singlePart:Boolean(part)}
+ if(path==='ai'&&!provider.key&&provider.preset!=='custom'&&!(provider.preset==='flash'&&flashVault==='saved')){
+   $('prompt').value=prompt
+   $('send').disabled=$('provider').disabled=false
+   reply.textContent='请先配置模型，再点击生成脚本。'
+   chooseModel()
+   return
+ }
  if(path==='ai')Object.assign(request,provider)
  if(path==='flash'&&!$('accessCode').hidden)request.accessCode=$('accessCode').value
+ if(provider.preset==='flash'&&!provider.key)request.savedFlash=true
  try{
    let generated,data
    let tokensIn=0,tokensOut=0,calls=0
@@ -355,6 +450,13 @@ async function generate(refine=false){
      try{
        data=await post('build',{code:generated.code,preview:true})
        if(!data?.count)throw Error('没有生成有效实体。')
+       if(part&&!draft)checkRoundPart(prompt,data)
+       if(part&&(data.count!==1||!/^result\s*=(?!=)/m.test(generated.code)||/\b(?:show_object|show)\s*\(|\bcq\.Assembly\s*\(/.test(generated.code))){
+         throw Error('当前步骤只需要一个实体，请用 result = cq.Workplane(...) 输出一个零件。')
+       }
+       if(!part&&data.count===1&&/保持独立|各自独立|独立零件|不要合并|separate parts/i.test(prompt)){
+         throw Error('只生成了一个实体。请分别创建零件并用 cq.Assembly().add() 装配，保留多个实体。')
+       }
        break
      }catch(e){
        if(path==='flash'||e.offline||attempt===2||(path==='ai'&&!provider.repair))throw e
@@ -364,7 +466,7 @@ async function generate(refine=false){
        reply.textContent=name+' 正在根据报错修改脚本…'
      }
    }
-   proposal={original,revision,code:generated.code,data,edit}
+   proposal={original,revision,code:generated.code,data,edit,part}
    reply.textContent=name+' 的脚本构建出 '+data.count+' 个实体。请核对尺寸和特征，构建通过仅说明几何实体有效。'
    $('dimensions').textContent='外形 '+data.size.map(n=>+n.toFixed(2)).join(' × ')+' mm · '+(data.volume/1000).toFixed(2)+' cm³'
    $('review').textContent=generated.code
@@ -388,7 +490,19 @@ $('prompt').onkeydown=e=>{
  if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();generate()}
 }
 icons();blankView()
+let hasLocalModel=true
 fetch('/workspace-config').then(r=>r.ok?r.json():{}).then(config=>{
+ hasLocalModel=config.localModel!==false
+ if(!hasLocalModel&&provider.path==='local'&&!config.cloudFlash){
+   provider={path:'ai',preset:'flash',...presets.flash,key:'',repair:true}
+   $('provider').textContent=presets.flash.label
+ }
+ vaultStatus(config.flashVault)
+ $('designTabs').hidden=$('assemble').hidden=Boolean(config.publicPreview||config.cloudFlash||config.trustedPython)
+ if(config.publicPreview||config.cloudFlash){
+   $('assemblyExample').hidden=true
+   for(const [name,src] of Object.entries(parts))if(src.includes('cq.Assembly('))delete parts[name]
+ }
  trusted=Boolean(config.trustedPython)
  if(config.cloudFlash&&config.aiAvailable){
    provider={path:'flash',model:'DeepSeek Flash'}

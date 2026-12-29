@@ -7,7 +7,8 @@
 <button id="new" title="新建空白项目"><i data-lucide="file-plus"></i>新建</button>
 <button id="open" title="打开 Python 脚本"><i data-lucide="folder-open"></i>打开</button><span class="grow"></span>
 <button id="gears"><i data-lucide="settings"></i>齿轮设计</button><button id="templates"><i data-lucide="blocks"></i>零件库</button>
-<button hidden id="openChat" aria-controls="right" aria-expanded="false"><i data-lucide="sparkles"></i>AI 建模</button><span class="sep"></span>
+<button id="assemble"><i data-lucide="component"></i>分步装配</button>
+<button id="openChat" aria-controls="right" aria-expanded="false"><i data-lucide="sparkles"></i>AI 建模</button><span class="sep"></span>
 <button class="primary" id="export"><i data-lucide="download"></i>导出<i data-lucide="chevron-down"></i></button>
 </header>
 <main>
@@ -23,21 +24,37 @@
 </section>
 <section id="right" hidden>
 <div class="bar"><strong><i data-lucide="sparkles"></i>AI 建模</strong><span class="grow"></span><button id="collapse" title="收起助手"><i data-lucide="panel-right-close"></i></button></div>
+<div id="designTabs"><button id="directMode" aria-pressed="true">直接建模</button><button id="designMode" aria-pressed="false">工程师方案</button></div>
 <div id="chat">
-<div id="welcome"><h2>描述你的零件</h2><p>写出形状和尺寸，单位为毫米。生成后可检查代码和外形尺寸，再决定是否应用。</p>
-<button id="example" class="item">生成外径 60、内径 32、长 45 的轴套</button></div>
+<section hidden id="engineering">
+<h2>先审方案，再建模</h2>
+<button id="flashSettings" class="item">配置 DeepSeek Flash 密钥</button>
+<p>需求和方案会发送给 DeepSeek Flash。确认后每个零件单独请求一次，改尺寸可复用脚本。刷新页面会清除方案，请先应用并保存脚本。</p>
+<button id="designExample" class="item">试试固定轴、轴套和滚轮</button>
+<div id="designSummary"></div>
+<div id="designStatus" role="status"></div>
+<button id="confirmPlan" hidden class="primary">确认方案并建模</button>
+<button id="useDesign" hidden class="primary">应用到工作台</button>
+<button id="resetDesign" hidden>新方案</button>
+</section>
+<div id="directChat">
+<div id="welcome"><h2>描述零件或装配体</h2><p>写出尺寸和相对位置，单位为毫米。说明哪些结构要合并，哪些零件要保持独立。</p>
+<button id="example" class="item">生成外径 60、内径 32、长 45 的轴套</button>
+<button id="assemblyExample" class="item">分步生成轴和轴套，再同轴装配</button></div>
 <div id="messages" aria-live="polite"></div>
 <div id="proposal" hidden><strong id="dimensions"></strong><pre id="review"></pre><button class="primary" id="applyCode">应用到工作台</button><button id="refine">修改这版草稿</button><button id="discard">放弃这版</button></div>
 </div>
-<div id="composer"><label><input type="checkbox" id="editPart">修改当前脚本</label>
+</div>
+<div id="composer"><div id="partTarget" hidden><strong id="targetLabel"></strong><button id="exitTarget">退出分步生成</button></div>
+<label id="editLabel"><input type="checkbox" id="editPart">修改当前脚本</label>
 <div hidden id="quotaInfo" role="status"></div>
 <input hidden id="accessCode" type="password" autocomplete="off" placeholder="个人邀请码" aria-label="个人邀请码" maxlength="128">
-<label><input type="checkbox" id="freeGear">齿轮也由模型自由编写</label>
+<label id="gearLabel"><input type="checkbox" id="freeGear">齿轮也由模型自由编写</label>
 <textarea id="prompt" rows="4" maxlength="1000" placeholder="描述形状、尺寸和孔位…" aria-label="建模要求"></textarea>
 <div><button id="provider" title="选择模型">本机 Qwen3</button><button id="send">生成脚本<i data-lucide="arrow-up"></i></button></div></div>
 </section>
 </main>
 <footer><span id="status" aria-live="polite">等待脚本</span><span id="stats" hidden></span><span class="grow"></span><span>单位 mm</span><span class="sep"></span><span id="runtime">CadQuery 2.8</span></footer>
 <dialog id="dialog"><div class="bar"><strong id="heading"></strong><span class="grow"></span><button id="close"><i data-lucide="x"></i></button></div><div id="content"></div></dialog>
-<script src="codemirror.js"></script><script src="python.js"></script><script src="lucide.min.js"></script><script type="module" src="app.js?flash=1"></script></body></html>
+<script src="codemirror.js"></script><script src="python.js"></script><script src="lucide.min.js"></script><script type="module" src="app.js"></script></body></html>
 

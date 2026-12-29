@@ -1,6 +1,8 @@
 **
 !requirements.txt
 !server.py
+!engineer.py
+!flash_vault.py
 !local_ai.py
 !static/
 !static/**

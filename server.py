@@ -1,7 +1,7 @@
 import ast, base64, gzip, hashlib, math, os, sys, json, time, threading, tempfile, multiprocessing as mp
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
-from urllib.request import Request,urlopen
+from urllib.request import Request,urlopen,build_opener,HTTPRedirectHandler
 from urllib.parse import urlsplit
 from urllib.error import HTTPError
 import mimetypes, webbrowser, operator
@@ -11,12 +11,27 @@ ROOT=Path(__file__).resolve().parent/'static'
 PORT=int(os.getenv('MECH_PORT') or os.getenv('PORT') or '8896')
 HOST=f'127.0.0.1:{PORT}'
 CLOUD=os.getenv('MECH_CLOUD')=='1'
-from local_ai import local_ai, generation_messages, extract_script
+from local_ai import local_ai, local_available, generation_messages, extract_script
 from datetime import datetime, timedelta, timezone
 from ipaddress import ip_address, ip_network
 PUBLIC_HOST=(os.getenv('MECH_PUBLIC_HOST') or os.getenv('RAILWAY_PUBLIC_DOMAIN') or
              os.getenv('RENDER_EXTERNAL_HOSTNAME') or '').strip().lower()
 TRUSTED_PYTHON=not (PUBLIC_HOST or CLOUD) and '--trusted-python' in sys.argv
+VAULT_ENABLED=sys.platform=='win32' and not (CLOUD or PUBLIC_HOST or TRUSTED_PYTHON)
+if not (CLOUD or PUBLIC_HOST or TRUSTED_PYTHON):
+    import engineer
+if VAULT_ENABLED:
+    import flash_vault
+
+def flash_status():
+    if not VAULT_ENABLED:return 'disabled'
+    try:return 'saved' if flash_vault.read() else 'empty'
+    except ValueError:return 'unavailable'
+
+class NoCredentialRedirect(HTTPRedirectHandler):
+    def redirect_request(self,req,fp,code,msg,headers,newurl):
+        return None
+
 PUBLIC_BUILD_SLOTS=threading.BoundedSemaphore(3)
 PUBLIC_AI_SLOT=threading.BoundedSemaphore(1)
 FLASH_KEY=os.environ.pop('DEEPSEEK_API_KEY','').strip() if CLOUD else ''
@@ -84,7 +99,13 @@ if CLOUD:
     METHODS=set(METHODS)-{'each','eachpoint','text'}
 COMPARISONS={ast.Lt:operator.lt, ast.LtE:operator.le, ast.Gt:operator.gt,
              ast.GtE:operator.ge, ast.Eq:operator.eq, ast.NotEq:operator.ne}
-SCRIPT_RULE="""Return only CadQuery Python code, with import cadquery as cq and final solid assigned to result.
+SCRIPT_RULE="""Return only CadQuery Python code, with import cadquery as cq and final model assigned to result.
+For a single piece (including stepped or ribbed parts), fuse overlapping features using .union() and remove material using .cut().
+For an assembly of separate components, create each part independently, position with .translate((x,y,z)) or .rotate(), then use
+result = cq.Assembly(name="assembly")
+result.add(part, name="part_1")
+Add every component once with a unique name. Keep bores and shafts aligned with clearance. Do not fuse moving parts.
+Use explicit positions, not constraints. Do not call show_object on intermediate parts.
 Use named dimensions in mm. Supported: simple assignments, lists, tuples, indexing, slicing, + - * / // % **,
 for i in range(...) loops, while loops, list comprehensions, def functions, lambdas, import math,
 math.pi, math.sin/cos/tan/asin/acos/atan/atan2/sqrt/radians/degrees/ceil/floor/exp/log.
@@ -118,7 +139,7 @@ def describe(exc):
             msg=f'几何内核异常 {name}，请检查该语句的尺寸输入'
     return friendly(msg)
 
-def model(cq,src,check_involute=False):
+def model(cq,src,check_involute=False,with_assembly=False):
     displayed=[]
     last_model=None
     cq_aliases={'cq','cadquery'}
@@ -236,7 +257,10 @@ def model(cq,src,check_involute=False):
         if isinstance(owner,ast.Name) and owner.id=='math':
             if node.attr not in MATH:raise ValueError('不支持的 math.'+node.attr)
             return MATH[node.attr]
-        return eval_expr(owner,scope)
+        value=eval_expr(owner,scope)
+        if isinstance(value,cq.BoundBox) and node.attr in ('xmin','xmax','ymin','ymax','zmin','zmax','xlen','ylen','zlen'):
+            return getattr(value,node.attr)
+        return value
 
     def eval_comprehension(node,scope):
         work=Scope(scope)
@@ -526,13 +550,19 @@ def model(cq,src,check_involute=False):
                     flanks.add((index,side,offset>0))
         if len(tips)!=2*teeth or len(flanks)!=4*teeth:
             raise ValueError(f'齿形校验失败，请检查两端齿位、螺旋方向和渐开线。检测到 {len(tips)} 个端面齿位，预期 {2*teeth}。')
+    if with_assembly:
+        assembly=candidates[0] if len(candidates)==1 and isinstance(candidates[0],cq.Assembly) else None
+        return shape,assembly
     return shape
 
 def collect_solids(cq, objects):
     solids=[]
     for obj in objects:
         if obj is None:continue
-        if isinstance(obj,cq.Workplane):
+        if isinstance(obj,(list,tuple,dict)):
+            members=obj.values() if isinstance(obj,dict) else obj
+            solids.extend(collect_solids(cq,members).Solids())
+        elif isinstance(obj,cq.Workplane):
             solids.extend(obj.solids().vals())
         elif isinstance(obj,cq.Shape):
             solids.extend(obj.Solids())
@@ -564,7 +594,7 @@ def worker(pipe):
     import cadquery as cq
     from OCP.Bnd import Bnd_Box
     from OCP.BRepBndLib import BRepBndLib
-    prev=shape=None
+    prev=shape=assembly=None
     while True:
         src,kind=pipe.recv()
         try:
@@ -572,12 +602,18 @@ def worker(pipe):
             use_cqgi=kind.startswith('python-')
             kind=kind.removeprefix('python-')
             if (src,use_cqgi)!=prev or kind=='involute':
-                shape=build_cqgi(cq,src) if use_cqgi else model(cq,src,check_involute=kind=='involute')
+                if use_cqgi:
+                    shape,assembly=build_cqgi(cq,src),None
+                else:
+                    shape,assembly=model(cq,src,check_involute=kind=='involute',with_assembly=True)
                 prev=(src,use_cqgi)
             if kind in ('step','stl'):
                 with tempfile.TemporaryDirectory() as tmp:
                     p=Path(tmp)/('part.'+kind)
-                    cq.exporters.export(shape,str(p))
+                    if kind=='step' and assembly is not None:
+                        assembly.export(str(p))
+                    else:
+                        cq.exporters.export(shape,str(p))
                     data=p.read_bytes()
             else:
                 box=Bnd_Box()
@@ -591,6 +627,23 @@ def worker(pipe):
                     n=2 if e.geomType()=='LINE' else 100
                     lines.append([pt(p) for p in e.positions([i/(n-1) for i in range(n)])])
                 data=dict(points=[pt(p) for p in vs],faces=ts,lines=lines,size=[X-x,Y-y,Z-z],volume=shape.Volume(),area=shape.Area(),count=len(shape.Solids()),ms=round((time.perf_counter()-start)*1000))
+                if assembly is not None and assembly.name=='pair' and len(assembly.children)==2:
+                    solids=shape.Solids()
+                    if len(solids)==2:
+                        data['overlap']=solids[0].intersect(solids[1]).Volume()
+                if assembly is not None and assembly.name=='engineer' and 1<=len(assembly.children)<=8:
+                    solids=shape.Solids()
+                    if len(solids)!=len(assembly.children):raise ValueError('请检查重复的装配零件。')
+                    data['conflicts']=[]
+                    data['extents']=[]
+                    for i,solid in enumerate(solids):
+                        bounds=Bnd_Box()
+                        BRepBndLib.AddOptimal_s(solid.wrapped,bounds,False,False)
+                        a,b,c,A,B,C=bounds.Get()
+                        data['extents'].append([A-a,B-b,C-c])
+                        for j,other in enumerate(solids[:i]):
+                            volume=solid.intersect(other).Volume()
+                            if volume>1e-6:data['conflicts'].append([j,i,round(volume,5)])
             pipe.send(data)
         except Exception as e:pipe.send(dict(error=describe(e)[:350]))
 lock=threading.Lock()
@@ -618,21 +671,32 @@ def run(src,kind):
             proc.join()
             raise ValueError('几何计算进程意外退出。请修改尺寸或重新运行，工作台会自动重启计算进程。') from exc
 
-def ai(d,messages=None):
+def ai(d,messages=None,*,design=False):
+    if design:
+        d={**d,'url':'https://api.deepseek.com','model':'deepseek-flash'}
     url=d['url'].strip().rstrip('/')
     u=urlsplit(url)
     if u.scheme!='https' and not (u.scheme=='http' and u.hostname in ('localhost','127.0.0.1')):raise ValueError('请使用 HTTPS 或本机接口')
     key=d.get('key','').strip() or (os.getenv('OPENAI_API_KEY','') if url=='https://api.openai.com/v1' else '')
+    use_saved=d.get('savedFlash') is True
+    if use_saved:
+        if not VAULT_ENABLED or url!='https://api.deepseek.com' or d['model']!='deepseek-flash':
+            raise ValueError('已保存的密钥仅供本机 DeepSeek Flash 使用。')
+        key=flash_vault.read()
+        if not key:raise ValueError('本机密钥已删除，请重新配置 DeepSeek Flash。')
     headers={'Content-Type':'application/json'}
     if key:headers['Authorization']='Bearer '+key
-    rule,prompt=messages or generation_messages(d,SCRIPT_RULE)
+    if design and not key:raise ValueError('请在模型设置中填写 DeepSeek API Key。')
+    rule,prompt=engineer.messages(d) if design else (messages or generation_messages(d,SCRIPT_RULE))
     body=dict(model=d['model'],messages=[dict(role='system',content=rule),dict(role='user',content=prompt)])
+    if design and d['stage']=='plan':body['response_format']={'type':'json_object'}
     if url=='https://api.deepseek.com' and d['model'] in ('deepseek-flash','deepseek-v4-pro'):
         pro=d['model']=='deepseek-v4-pro'
         body['thinking']={'type':'enabled' if pro else 'disabled'}
-        body['max_tokens']=3000 if CLOUD else (8192 if pro else 4096)
+        body['max_tokens']=8192 if pro else 4096
     try:
-        with urlopen(Request(url+'/chat/completions',json.dumps(body).encode(),headers),timeout=155) as r:
+        send=build_opener(NoCredentialRedirect).open if use_saved else urlopen
+        with send(Request(url+'/chat/completions',json.dumps(body).encode(),headers),timeout=155) as r:
             response=json.load(r)
     except HTTPError as e:
         reason={401:'密钥无效，请检查 API Key',402:'服务余额不足',429:'请求频率或额度受限'}.get(e.code,'请检查接口地址和模型名称')
@@ -640,7 +704,15 @@ def ai(d,messages=None):
     choice=response['choices'][0]
     if choice.get('finish_reason')=='length':
         raise ValueError('本次输出达到长度上限，脚本可能不完整，请拆分任务。')
-    script=extract_script(choice['message'].get('content') or '')
+    content=choice['message'].get('content') or ''
+    if design and d['stage']=='plan':
+        try:
+            plan=json.loads(content)
+            if plan.get('question'):return {'question':str(plan['question'])[:600]}
+            return {'plan':plan,**engineer.evaluate(plan)}
+        except (ValueError,KeyError,TypeError,AttributeError) as e:
+            raise ValueError('方案格式或尺寸有误，请补充要求后重新生成。'+str(e)[:120]) from None
+    script=extract_script(content)
     result={'code':script,'source':d['model']}
     usage=response.get('usage') or {}
     if 'prompt_tokens' in usage and 'completion_tokens' in usage:
@@ -726,7 +798,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.path=='/workspace-config':
             return self.reply({'trustedPython':TRUSTED_PYTHON,'publicPreview':bool(PUBLIC_HOST),
                                'aiAvailable':bool(FLASH_KEY) if CLOUD else not PUBLIC_HOST,
-                               'cloudFlash':CLOUD,'dailyLimit':DAILY,'needsCode':bool(AI_CODES)})
+                               'cloudFlash':CLOUD,'dailyLimit':DAILY,'needsCode':bool(AI_CODES),'flashVault':flash_status(),
+                               'localModel':not (CLOUD or PUBLIC_HOST) and local_available()})
         name=urlsplit(self.path).path[1:] or 'index.html'
         p=ROOT/name
         if p.resolve().parent!=ROOT or not p.is_file():return self.send_error(404)
@@ -757,7 +830,19 @@ class Handler(BaseHTTPRequestHandler):
             n=int(self.headers['Content-Length'])
             if not 0<n<=100000:raise ValueError('请求大小超出限制')
             d=json.loads(self.rfile.read(n))
-            if self.path=='/local':res=local_ai(d,SCRIPT_RULE)
+            if self.path=='/flash-key' and VAULT_ENABLED:
+                if d.get('action')=='save':
+                    flash_vault.save(d.get('key',''))
+                elif d.get('action')=='delete':
+                    flash_vault.delete()
+                else:raise ValueError('仅支持保存或删除密钥。')
+                return self.reply({'flashVault':flash_status()})
+            if self.path in ('/design','/evaluate','/compose') and not (CLOUD or PUBLIC_HOST or TRUSTED_PYTHON):
+                if self.path=='/evaluate':res=engineer.evaluate(d['plan'])
+                elif self.path=='/compose':res={'code':engineer.compose(d['plan'],d['scripts'])}
+                elif d.get('stage') in ('plan','part'):res=ai(d,design=True)
+                else:raise ValueError('请先生成设计方案。')
+            elif self.path=='/local':res=local_ai(d,SCRIPT_RULE)
             elif self.path=='/ai':res=ai(d)
             elif self.path in ('/build','/stl','/step','/involute'):res=run(d['code'],self.path[1:])
             elif TRUSTED_PYTHON and self.path in ('/python-build','/python-stl','/python-step'):res=run(d['code'],self.path[1:])

@@ -31,7 +31,47 @@ dialog{padding:0;border:none;border-radius:14px;width:min(420px,94vw);box-shadow
 #messages div{white-space:pre-wrap}
 #example{margin-top:18px;white-space:normal;text-align:left}
 #openChat[aria-expanded=true]{background:#f2efff}
-#quotaInfo{font-size:12px;color:var(--gray);line-height:1.5}
-#accessCode{width:100%;padding:7px 9px;margin-top:6px;border:1px solid var(--line);border-radius:7px;font:inherit}
+#pair{font-size:13px}
+#pair input[type=checkbox]{display:inline-block;accent-color:var(--blue)}
+#partTarget{color:var(--blue);font-size:13px;justify-content:space-between}
+#partTarget button{padding:3px;font-size:12px}
+#pair p{line-height:1.6;color:var(--gray);margin:0 0 12px}
+.pairSlot{border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:10px}
+.pairSlot span{display:block;overflow-wrap:anywhere;color:var(--gray);margin:5px 0 9px}
+.pairSlot>div,.pairChoices{display:flex;gap:6px}
+.pairSlot button{font-size:13px;background:#f4f6fa;flex:1}
+.pairSlot button:first-child{background:#eaf1ff;color:#194fc0}
+.pairSlot button:hover{background:#dbe8ff}
+.pairChoices label,#pair>label{display:block;flex:1}
+.pairChoices select{width:100%;display:block;margin:6px 0 12px;border:1px solid var(--line);border-radius:7px;padding:8px;background:white;color:inherit}
+#pair>p:last-of-type{margin-top:10px}
+#pairInfo{line-height:1.6;color:#265391;overflow-wrap:anywhere}
+#designTabs{display:flex;gap:4px;background:#f1f4f9;border-radius:10px;padding:4px;margin:12px 14px 4px}
+#designTabs button{flex:1;color:#64728a;font-size:13px}
+#designTabs [aria-pressed=true]{background:white;box-shadow:0 1px 4px #1023431c;color:#245adc}
+#engineering{padding:14px 16px;line-height:1.6;overflow-wrap:anywhere;font-size:13px}
+#engineering h2{font-size:17px;margin:0 0 8px}
+#engineering h3{font-size:14px;margin:18px 0 8px}
+#engineering p{margin:4px 0 10px;color:#526078}
+#engineering .item{white-space:normal;text-align:left;color:var(--blue)}
+#engineering article{padding:10px 12px;border:1px solid var(--line);border-radius:10px;margin-bottom:9px}
+#engineering label{display:grid;grid-template-columns:1fr 78px 30px;font-size:12px;margin-bottom:6px}
+#engineering input{width:100%;min-width:0;padding:5px 6px;border-radius:6px;border:1px solid #cfd9e7}
+#engineering small{display:block;color:#66758c;font-size:12px}
+#engineering b,#designStatus{color:#2358b5}
+#engineering details{margin-top:6px}
+#engineering pre{max-height:180px;overflow:auto}
+#designStatus{white-space:pre-line;margin:10px 0}
+#engineering .primary{width:100%;margin:7px 0}
+#engineering button:disabled{opacity:.5}
+#content input[type=checkbox]{display:inline-block;width:auto;accent-color:var(--blue);vertical-align:middle;margin:0 5px 0 0}
+#flashStorage{padding:10px 12px;border-radius:8px;background:#f1f6ff;margin-bottom:12px;font-size:13px}
+#content #keyInfo{margin:0 0 6px;color:#265391}
+#removeFlash{color:#b3261e;padding:6px 0 0;font-size:13px}
+#composer #partTarget[hidden],#composer label[hidden],#engineering [hidden]{display:none!important}
+@media(max-width:1100px){header #assemble{font-size:0;gap:0}}
 #messages pre{overflow:auto;max-height:240px;font:12px/1.6 Consolas,monospace}#messages summary{cursor:pointer;color:#235acc}#content select{display:block;padding:9px;margin:8px 0;width:100%}#content label:has(input){display:block}#provider{max-width:60%;overflow:hidden;text-overflow:ellipsis;display:block}
 #gearInputs{display:grid;grid-template-columns:1fr 1fr;gap:8px 14px}#gearInputs label,#content label:has(#hand){display:block;font-size:13px}#gearSummary{color:#245ecd;margin:12px 0}#gearNote{margin-bottom:12px}#composer label{font-size:12px}#gearInputs input{margin-bottom:4px!important}
+
+#quotaInfo{font-size:12px;color:var(--gray);line-height:1.5}
+#accessCode{width:100%;padding:7px 9px;margin-top:6px;border:1px solid var(--line);border-radius:7px;font:inherit}

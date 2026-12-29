@@ -1,67 +1,133 @@
-# MechCAD 工作台
+# MechCAD · 基于 CadQuery 的脚本式三维 CAD 工作台
 
-[打开在线工作台](https://mechcad-workbench.onrender.com/) · Render 从 `cloud` 分支部署，使用仓库根目录的 Dockerfile。
+[在线演示](https://mechcad-workbench.onrender.com) · [下载 v1.0.0 源码 ZIP](https://github.com/Vailds/MechCAD-Workbench/archive/refs/tags/v1.0.0.zip) · [本地安装](#本地安装) · [示例脚本](examples/) · [测试与复现](#测试与复现)
 
-云端支持受限的 CadQuery 脚本、尺寸修改和模型导出。草稿保存在当前浏览器。云端关闭完整 Python 执行和自定义模型接口。
+MechCAD 让机械设计中的尺寸关系可以直接写进 Python 脚本。左侧编辑 CadQuery 代码或调整参数，右侧预览实体。修改一处尺寸，就能看到几何形状、外形尺寸和体积如何变化。建好的零件可以导出为 STEP，交给其他 CAD 软件继续使用。
 
-## Render 上的 DeepSeek Flash
+![本地版实测截图：左侧为双筋轴承支座的参数化脚本，右侧为带安装孔、轴孔和加强筋的支座实体](docs/workbench.png)
 
-在服务的 Environment 中添加 `DEEPSEEK_API_KEY` 并重新部署即可显示 AI 建模。只在服务端填写密钥。请求会将描述和选择修改的脚本发送到 DeepSeek，云端固定使用 deepseek-flash，每次最多输出 3000 tokens。
+## 一分钟演示
 
-默认每个公网 IP 每天 10 次，全站每天 50 次。可通过 `AI_DAILY_LIMIT` 和 `AI_SITE_DAILY_LIMIT` 修改。设置 `AI_ACCESS_CODES` 后，仅允许使用邀请码调用，多个独立随机码以英文逗号分隔，每人分配一个，改按码计数。手动编辑、预览和导出不占次数。
+**先试建模，无需 API 密钥。** 打开[在线工作台](https://mechcad-workbench.onrender.com)，选择「零件库 → 轴套」，再切到左侧「参数」。如果免费服务正在休眠，首次访问可能需要等待约一分钟。
 
-每次发起模型请求前扣一次，失败也计数。按北京时间零点重置。计数保存在单个服务进程内，Render 重启、休眠后重新启动或重新部署会清零。该限制适用于小范围试用。
+1. 找到内径 `inner_d`，把 **40** 改成 **32**，保留外径 60、长度 80，单位均为毫米。
+2. 观察通孔缩小、壁厚从 10 增加到 14 毫米。底部显示的外形尺寸仍为 60 × 60 × 80 mm，体积随之增加。
+3. 切回「脚本」查看对应的数值变化。点右上角「导出」，选择 STEP、STL 或 Python 脚本。
 
-## 本机 AI 试用说明
+这个例子可以同时检查参数面板、脚本同步和几何重算。项目草稿保存在当前浏览器。跨设备分享时，请导出 `.py` 脚本或 STEP 文件。
 
-双击桌面「MechCAD 本地AI版」，或在当前项目位置双击 Start.cmd。空白页打开右上角「AI 建模」，填写零件描述并生成脚本。用 Shift + Enter 换行。检查代码和尺寸，点击「应用到工作台」即可编辑参数。继续修改时勾选「修改当前脚本」，使用编辑器中的脚本作为上下文。若生成期间编辑了项目，请按新脚本再次生成。
+## 从空白项目开始
 
-依赖当前电脑项目目录下的 work/llm 和 work/env。模型在本机运行，提示词由本机 Qwen3 处理。换电脑时须单独准备模型及 Node 运行环境。此功能适用于默认本机模式。自动检查包含实体构建和针对部分简单轴套描述的尺寸、体积检查。复杂特征需人工核对。
-## 本机启动
-
-Windows 请解压整个目录，双击 Start.cmd，保持窗口开启。浏览器地址为 http://127.0.0.1:8896/ 。推荐 Python 3.12 x64 和 Edge 或 Chrome。首次在新电脑上启动会联网安装 CadQuery 2.8.0，三维渲染和代码编辑器的静态资源随包提供。直接双击网页文件无法启动建模服务。
-
-## 编辑和保存
-
-打开即为空白项目。可以在左侧直接输入代码，或点「插入建模代码」后修改选中的长度。Ctrl + Enter 立即运行。用「零件库」打开示例，「参数」修改数值，「脚本」查看对应代码。示例使用毫米，角度用度，计数用整数。自定义脚本中单独一行的数值赋值会显示在参数面板。
+在左侧粘贴下面的脚本，按 **Ctrl + Enter** 运行。这个轴套由两个同心圆一次拉伸成形。把轴径从 16 改为 20，孔径会由 17 跟着变为 21，外径和长度保持不变。
 
 ```python
 import cadquery as cq
-diameter = 32
-height = 15
-part = cq.Workplane("XY").circle(diameter / 2).extrude(height)
-show_object(part)
+
+shaft_d = 16
+clearance = 1
+outer_d = 32
+length = 24
+bore_d = shaft_d + clearance
+
+result = (
+    cq.Workplane("XY")
+    .circle(outer_d / 2)
+    .circle(bore_d / 2)
+    .extrude(length)
+)
 ```
 
-草稿和命名快照存于当前浏览器和端口。点顶部项目名恢复草稿或保存快照。Ctrl + S 打开保存窗口。迁移电脑或交给其他 AI 时请导出 .py 并附上所需 STEP。新建、刷新或切换端口后可从原地址的项目菜单找回草稿。参数不合法时保留上次成功结果，修改后重新计算，错误面板会提供「重新运行 / 重新连接并运行」按钮。连接中断自动重试两次，服务关闭时重新启动 Start.cmd，再点运行或错误面板按钮。
+这里的间隙是直径差，数值用于演示尺寸联动。实际配合应根据工况、公差和加工要求确定。
 
-## 脚本范围
+## 功能与版本
 
-默认使用受限的 Python 语法解释器，所有报错都会标注具体代码行。支持：
+仓库默认分支 `main` 提供 **v1.0.0 本地版**。在线演示由 Render 从 `cloud` 分支部署。要复现上图和完整的装配流程，请下载 `main`。
 
-- 数值、布尔、字符串、列表、元组、字典、集合；变量赋值、链式比较、元组解包、多目标赋值、增量赋值（`+=` 等）、切片（含步长）
-- 四则运算、整除 `//`、取模 `%`、乘方；`and / or / not`、`in / not in / is`；三元表达式
-- `if / elif / else`、`for`（range 与任意可迭代对象）、`while`、`break / continue / pass`
-- 列表、集合、字典推导式（可多生成器、带条件）
-- `def` 函数（含闭包、默认参数、`*args / **kwargs`）与 `lambda`
-- 内置函数：`min max round abs int float bool len sum range tuple list str set dict sorted any all reversed enumerate zip isinstance`
-- `import math` 与 `from math import ...`，覆盖 sin cos tan asin acos atan atan2 sqrt radians degrees hypot ceil floor exp log log10 fmod pow sinh cosh tanh 等；`from cadquery.vis import show/show_object`
-- cq 模块基础类：`Workplane Plane Vector Location Solid Assembly Compound Color Shape`
+| 功能 | 在线演示 | 本地版 |
+| --- | --- | --- |
+| 手写脚本、编辑参数、旋转缩放、测量外形尺寸 | 支持 | 支持 |
+| 零件库、渐开线直齿与斜齿轮、STEP / STL / Python 导出 | 支持 | 支持 |
+| 分步装配、轴向偏移、实体干涉检查 | — | 支持，可手动建模 |
+| AI 直接生成脚本 | 管理员配置后可用 | 自备 API 或本地模型 |
+| 工程师方案、逐件生成、尺寸联动和装配检查 | — | 需 DeepSeek Flash |
+| Windows 凭据管理器保存密钥 | — | 普通 Windows 本地模式 |
 
-Workplane 方法见 server.py 的 METHODS，除原有的草图、拉伸、旋转、放样、扫掠、孔系、阵列、倒角、抽壳、布尔、分割等外，新增 `rotateAboutCenter offset2D toPending all val vals first size clean combine located text eachpoint each`。复杂几何计算有 40 秒超时，曲线和齿轮比简单几何体耗时更长。渐开线示例采用折线采样和简化齿根，仅供几何演示。
+### 可复现的装配实验
 
-Start-Trusted.cmd 使用本机 Python 执行官方 CQGI，端口 8793，默认手动运行。它拥有当前用户权限，仅用于自己信任的脚本。
+在本地版点「分步装配」。先分别运行以下两个脚本，每次构建成功后点「分步装配 → 存为 A / 存为 B」。选 Z 轴、中心对齐、偏移 0，保持两个实体独立，点「检查并装配」。
 
-## 给接手项目的 AI
+**零件 A · 轴**
 
-先阅读 static/app.js 的编辑与请求逻辑、static/parts.js 的参数脚本和 server.py 的 model、worker、run。static/view.js 负责三维渲染。examples 包含可独立阅读的 10 份建模脚本，以 parts.js 为零件库来源。当前工作台隐藏 AI，旧接口的代码随源文件保留。大模型权重、虚拟环境、密钥和用户草稿均未打包。
+```python
+import cadquery as cq
+result = cq.Workplane("XY").circle(8).extrude(60)
+```
 
-测试入口：
+**零件 B · 轴套**
 
-- `python tests/verify.py`：后端级 33 项，核对包围盒、孔数体积、新语法、错误行号、CQGI、超时与进程重启
-- `python tests/stable.py 8896`：原浏览器流程（54 个参数逐项修改恢复、断连注入、导出），需安装 playwright 和 Edge
-- `python tests/stable2.py 8896`：浏览器竞态，快速连续输入、多参数同改、非法尺寸、断连恢复
-- `python tests/check-restart.py .`：子进程退出后的重建
+```python
+import cadquery as cq
+result = cq.Workplane("XY").circle(16).circle(8.5).extrude(24)
+```
 
-浏览器测试会主动中断网络请求。测试范围见 TEST-REPORT.txt。
+轴径 16 mm、孔径 17 mm 时，两件之间有 0.5 mm 的单边间隙。将 B 的内圆半径从 8.5 改为 7，替换 B 后再次装配，应检测到约 **1,131 mm³** 的重叠体积。工作台按包围盒对齐，适用于轴线已经平行的零件。偏心孔、斜孔需另行定位。
 
+## 本地安装
+
+推荐 Windows 10/11、64 位 Python 3.12，以及开启 WebGL 的 Edge 或 Chrome。建模由 CadQuery 完成，无需安装 SolidWorks 或本地大模型。
+
+1. 在仓库选择 **main → Code → Download ZIP**，完整解压到可写目录。
+2. 双击 `Start.cmd`。首次启动会在项目内创建 `.venv` 并联网安装 `cadquery==2.8.0` 及其依赖。保持命令窗口开启。
+3. 浏览器会自动打开 [本机工作台](http://127.0.0.1:8896/)。若页面未弹出，可手动打开该地址。
+
+也可以在项目根目录用 PowerShell 逐行执行：
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe server.py --open
+```
+
+| 遇到的情况 | 处理方法 |
+| --- | --- |
+| 提示找不到 Python | 安装 Python 3.12 x64 和 Python Launcher，再重新运行启动脚本。 |
+| 首次安装失败 | 检查网络后，在项目目录执行上面的 pip 命令查看错误。 |
+| 页面显示连接中断 | 确认服务窗口仍在运行，重新启动后按 Ctrl + Enter。 |
+| 看不到「工程师方案」 | 确认下载的是 main，使用普通 Start.cmd 启动，刷新本机页面。 |
+
+## AI 建模（可选）
+
+**工程师方案**：打开「AI 建模 → 工程师方案 → 配置 DeepSeek Flash 密钥」，填写自己的 API Key，点「应用设置」。可选择保存到当前用户的 Windows 凭据管理器，之后可在「密钥已保存 · 管理」里更换或删除。保存本身不会调用模型。
+
+试着输入：“设计一根固定轴和一个同轴轴套，轴径 16 mm、长 60 mm，轴套外径 32 mm、长 24 mm，直径间隙 1 mm，两件沿 Z 轴居中，保持独立。”
+
+- 先看方案里的指定尺寸、建议值和联动公式。结构不明确时，可以回答追问或提出修改。
+- 点「确认方案并建模」后，工作台逐件请求脚本，在本机构建零件，按方案定位并检查外形和体积干涉。最后点「应用到工作台」载入完整脚本。
+- 在同一方案中修改输入尺寸，已生成的脚本可以在本机重算。刷新会清除方案，需留存时先保存脚本。
+
+**直接建模**：在模型设置中选择兼容接口，描述零件，查看生成的代码和实测尺寸后再应用。Windows 本机 Qwen 是可选项。仓库不附带模型权重和 Node 运行时，默认隐藏缺少运行环境的本机模型。若自行配置，将 Qwen3 权重放在 `llm/model.gguf`，在 `llm` 中安装 `node-win-x64` 和 `node-llama-cpp`，也可用 `MECH_LLM_DIR` 指向相同布局的目录。
+
+使用在线模型会把需求、相关脚本或修复信息发给对应服务并按量计费。请自行配置密钥。AI 输出及干涉检查只用于辅助设计，孔深、配合公差和强度等需另行核实。
+
+## 实现与测试
+
+| 模块 | 实现 |
+| --- | --- |
+| 脚本与参数 | [app.js](static/app.js) 使用 CodeMirror 编辑脚本，将独立数值赋值映射为参数输入控件。 |
+| 实体计算 | [server.py](server.py) 解析受限脚本，在独立进程中调用 CadQuery，生成实体、三角网格和边线。 |
+| 三维显示 | [view.js](static/view.js) 用 Three.js 渲染，浏览器负责视角、缩放和交互。 |
+| 设计与装配 | [engineer.py](engineer.py) 计算尺寸依赖并组合脚本，[assembly.js](static/assembly.js) 管理两个零件的定位和合并。 |
+
+默认模式支持常用 CadQuery 语法子集。完整 Python 模式会以当前用户权限运行脚本，仅供本机运行自己信任的文件。公开部署使用受限模式，配置见 [部署说明](docs/deployment.md)。
+
+### 测试与复现
+
+安装完依赖后，可在项目根目录运行：
+
+```powershell
+.\.venv\Scripts\python.exe tests/verify.py
+.\.venv\Scripts\python.exe tests/cloud_flash.py
+.\.venv\Scripts\python.exe tests/assembly.py
+```
+
+第一组检查实体尺寸、体积、错误定位和建模进程恢复；第二组用模拟响应检查云端调用限额；第三组复算上文的轴和轴套，验证尺寸联动、STEP 装配和干涉体积。三组均无需真实 API Key。接口模拟通过不代表真实模型生成的每个零件都正确。
